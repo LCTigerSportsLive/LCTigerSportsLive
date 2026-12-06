@@ -94,7 +94,7 @@
     node.hidden = value === null || value === undefined || value === '';
     node.textContent = node.hidden ? '' : value;
   }
-  function render(feed, fetchedAt) {
+  function render(feed, fetchedAt, sport) {
     const items = roots(feed);
     const teams = findTeams(items);
     const awayName = teamName(teams.away, items, 'away');
@@ -132,9 +132,9 @@
     more.hidden = true;
     more.textContent = '';
     board.hidden = false;
-    status.textContent = 'Live football scores · Press Row Gridiron';
+    status.textContent = sport === 'basketball' ? 'Live basketball scores · Press Row Hoops' : 'Live football scores · Press Row Gridiron';
     update.hidden = false;
-    const at = new Date(feed.updatedAt || fetchedAt);
+    const at = new Date(feed.asOf || feed.updatedAt || fetchedAt);
     update.textContent = Number.isNaN(at.getTime()) ? 'Updated from Press Row' : 'Last checked ' + at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   }
   let busy = false;
@@ -145,13 +145,15 @@
       const response = await fetch('/api/v1/pressrow/gridiron', { cache: 'no-store' });
       const payload = await response.json();
       if (!response.ok || !payload.connected || !payload.feed) throw new Error('Feed unavailable');
-      if (payload.sport !== 'football') throw new Error('Unexpected Press Row feed sport');
+      if (!['football', 'basketball'].includes(payload.sport)) throw new Error('Unexpected Press Row feed sport');
       const gameStatus = String(payload.feed?.snapshot?.gameStatus ?? payload.feed?.snapshot?.status ?? payload.feed?.gameStatus ?? payload.feed?.status ?? '').trim().toLowerCase();
       if (payload.activeGame !== true || /final|finished|complete|ended/.test(gameStatus)) {
         hideScoreboard();
         return;
       }
-      render(payload.feed, payload.fetchedAt);
+      render(payload.feed, payload.fetchedAt, payload.sport);
+      panel.setAttribute('aria-label', 'Press Row live ' + payload.sport + ' scores');
+      panel.querySelector('.pressrow-label').textContent = payload.sport === 'basketball' ? '🏀' : '🏈';
       panel.hidden = false;
       panel.style.display = '';
     } catch {
