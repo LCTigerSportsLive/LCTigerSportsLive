@@ -462,13 +462,13 @@ function pressrowGameActive(feed, now = Date.now()) {
 let pressrowFeedCache = { expires: 0, data: null };
 let pressrowFeedRequest = null;
 function configuredPressrowFeed() {
-  const raw = process.env.PRESSROW_GRIDIRON_FEED_URL || process.env.PRESSROW_HOOPS_FEED_URL;
+  const raw = process.env.PRESSROW_HOOPS_FEED_URL || process.env.PRESSROW_GRIDIRON_FEED_URL;
   if (!raw) return null;
   try {
     const url = new URL(raw);
     const gridiron = ['pressrowgridiron.com', 'gridiron.pressrowapps.com'].includes(url.hostname) &&
       /^\/api\/broadcast\/feed\/[A-Za-z0-9._-]+\/data[.]json$/.test(url.pathname);
-    const hoops = url.hostname === 'pressrowhoops.com' &&
+    const hoops = ['pressrowhoops.com', 'hoops.pressrowapps.com'].includes(url.hostname) &&
       /^\/api\/broadcast\/live\/[A-Za-z0-9_-]+[.]json$/.test(url.pathname);
     if (url.protocol !== 'https:' || (!gridiron && !hoops) ||
         url.search || url.hash || url.username || url.password) return null;
@@ -495,7 +495,7 @@ async function getPressrowFeed() {
       const feed = JSON.parse(raw);
       if (!feed || typeof feed !== 'object') throw new Error('Unexpected feed format');
       const activeGame = pressrowGameActive(feed);
-      const hoops = new URL(url).hostname === 'pressrowhoops.com';
+      const hoops = ['pressrowhoops.com', 'hoops.pressrowapps.com'].includes(new URL(url).hostname);
       const data = { configured: true, connected: true, provider: hoops ? 'pressrow-hoops' : 'pressrow-gridiron', sport: hoops ? 'basketball' : 'football',
         fetchedAt: new Date().toISOString(), activeGame, feed };
       pressrowFeedCache = { data, expires: Date.now() + 15000 };
