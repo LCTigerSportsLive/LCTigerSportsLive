@@ -436,7 +436,11 @@ function pressrowGameActive(feed, now = Date.now()) {
   if (feed && typeof feed === 'object' && !Array.isArray(feed) &&
       (typeof feed.live === 'boolean' || 'asOf' in feed)) {
     const state = String(feed.status || '').trim().toLowerCase();
-    return feed.live === true && /^(live|in.progress|in_progress|active)$/.test(state);
+    const timestamp = Date.parse(feed.asOf ?? feed.updatedAt);
+    const age = now - timestamp;
+    // A stale Hoops snapshot can indefinitely retain live=true after a broadcast stops.
+    return feed.live === true && /^(live|in.progress|in_progress|active)$/.test(state) &&
+      Number.isFinite(timestamp) && age >= -2 * 60 * 1000 && age <= 15 * 60 * 1000;
   }
   const snapshot = feed?.snapshot;
   if (!snapshot || typeof snapshot !== 'object') return false;
