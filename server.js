@@ -3,6 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { pressrowGameActive } = require('./pressrow-status');
 const triviaPath = path.join(__dirname, 'public', 'data', 'trivia.json');
 const triviaRepo = 'LCTigerSportsLive/LCTigerSportsLive';
 const triviaFile = 'public/data/trivia.json';
@@ -427,40 +428,6 @@ async function checkLive() {
   try { return await liveRequest; } finally { liveRequest = null; }
 }
 
-// Press Row's feed contains a snapshot, not a definitive game-running flag.
-// Treat recent, in-period scorekeeper activity as an active game. The panel
-// stays hidden for stale, pregame, final or unavailable feeds.
-function pressrowGameActive(feed, now = Date.now()) {
-  // Hoops broadcasts expose an authoritative live flag and status.
-  // Do not infer a game from scores or from the presence of a JSON response.
-  if (feed && typeof feed === 'object' && !Array.isArray(feed) &&
-      (typeof feed.live === 'boolean' || 'asOf' in feed)) {
-    const state = String(feed.status || '').trim().toLowerCase();
-    const timestamp = Date.parse(feed.asOf ?? feed.updatedAt);
-    const age = now - timestamp;
-    // A stale Hoops snapshot can indefinitely retain live=true after a broadcast stops.
-    return feed.live === true && /^(live|in.progress|in_progress|active)$/.test(state) &&
-      Number.isFinite(timestamp) && age >= -2 * 60 * 1000 && age <= 15 * 60 * 1000;
-  }
-  const snapshot = feed?.snapshot;
-  if (!snapshot || typeof snapshot !== 'object') return false;
-  const state = String(snapshot.gameStatus ?? snapshot.status ?? feed.gameStatus ?? feed.status ?? '').trim().toLowerCase();
-  if (/final|finish|complet|end|cancel|postpon|suspend|pregame|pre-game|scheduled|not.started/.test(state)) return false;
-  const quarter = Number(snapshot.quarter);
-  if (!Number.isInteger(quarter) || quarter < 1 || quarter > 20) return false;
-  const rawUpdated = feed.updatedAt;
-  const numeric = Number(rawUpdated);
-  const timestamp = Number.isFinite(numeric) && numeric > 0
-    ? (numeric < 1e11 ? numeric * 1000 : numeric)
-    : Date.parse(rawUpdated);
-  if (!Number.isFinite(timestamp)) return false;
-  const age = now - timestamp;
-  if (age < -2 * 60 * 1000 || age > 25 * 60 * 1000) return false;
-  // A recently edited scoreboard can be active even if the clock is paused
-  // for halftime, a timeout or overtime.
-  return true;
-}
-
 // Press Row Gridiron feed: fetch server-side so the bearer-like feed URL is not
 // embedded in public HTML/JavaScript. Cache briefly to limit provider traffic.
 let pressrowFeedCache = { expires: 0, data: null };
@@ -503,7 +470,7 @@ async function getPressrowFeed() {
       const data = { configured: true, connected: true, provider: hoops ? 'pressrow-hoops' : 'pressrow-gridiron', sport: hoops ? 'basketball' : 'football',
         fetchedAt: new Date().toISOString(), activeGame, feed };
       pressrowFeedCache = { data, expires: Date.now() + 15000 };
-      console.log('Press Row feed freshness:', { fetchedAt: data.fetchedAt, sourceUpdatedAt: feed.updatedAt ?? null, gameStatus: feed.snapshot?.gameStatus ?? feed.snapshot?.status ?? feed.gameStatus ?? feed.status ?? null, activeGame });
+      console.log('Press Row feed freshness:', { fetchedAt: data.fetchedAt, sourceUpdatedAt: feed.asOf ?? feed.updatedAt ?? null, gameStatus: feed.snapshot?.gameStatus ?? feed.snapshot?.status ?? feed.gameStatus ?? feed.status ?? null, activeGame });
       console.log('Press Row feed connected:', Array.isArray(feed) ? 'array' : Object.keys(feed).slice(0, 20).join(', '));
       if (!Array.isArray(feed)) for (const [key, value] of Object.entries(feed).slice(0, 16)) console.log('Press Row schema', key, Array.isArray(value) ? 'array[' + value.length + ']' : value && typeof value === 'object' ? Object.keys(value).slice(0, 25).join(',') : typeof value);
       for (const side of ['homeTeam', 'awayTeam']) if (feed.snapshot?.[side] && typeof feed.snapshot[side] === 'object') console.log('Press Row team schema', side, Object.keys(feed.snapshot[side]).slice(0, 20).join(','));
